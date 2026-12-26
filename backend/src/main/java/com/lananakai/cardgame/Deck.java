@@ -80,11 +80,14 @@ public class Deck {
     }
 
     // MODIFIES: this
-    // EFFECTS: adds given card to the deck if it is not yet in the deck
-    public void addCard(Card card) {
-        if (!cards.contains(card)) {
-            cards.add(card);
+    // EFFECTS: adds given card to the deck if it is not yet in the deck;
+    // returns true if it was added, false if it was a duplicate
+    public boolean addCard(Card card) {
+        if (cards.contains(card)) {
+            return false;
         }
+        cards.add(card);
+        return true;
     }
 
     // MODIFIES: this
@@ -98,7 +101,8 @@ public class Deck {
         List<Card> filtered = new ArrayList<Card>();
 
         for (Card c : cards) {
-            if (c.getLocation() == outdoor) {
+            // .equals, not ==: Boolean is an object, and == compares object identity
+            if (outdoor.equals(c.getLocation())) {
                 filtered.add(c);
             }
         }

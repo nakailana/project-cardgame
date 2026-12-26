@@ -1,13 +1,14 @@
 "use client";
 import { useState } from "react";
 import { Deck, Card } from "../types";
-import { addCard, deleteCard, drawCard } from "../api/api";
+import { addCard, deleteCard, drawCard, ApiError } from "../api/api";
 import CardView from "./CardView";
 import LocationBadge from "./LocationBadge";
 
 interface Props {
   deck: Deck;
-  onUpdate: (deck: Deck) => void;
+  // takes a function from the old deck to the new one, so App applies it to the latest data
+  onUpdate: (update: (deck: Deck) => Deck) => void;
   onBack: () => void;
 }
 
@@ -21,33 +22,64 @@ export default function DeckView({ deck, onUpdate, onBack }: Props) {
   const [newOutdoor, setNewOutdoor] = useState(false);
   const [cardToDelete, setCardToDelete] = useState<Card | null>(null);
   const [selectedCard, setSelectedCard] = useState<Card | null>(null);
+  // message shown in whichever modal is open
+  const [error, setError] = useState("");
+  // true while a request is in flight, so buttons can't be clicked twice
+  const [busy, setBusy] = useState(false);
 
   const handleDraw = async (outdoor: boolean | null = null) => {
-    const result = await drawCard(deck.id, outdoor);
-    if (result == null) {
-      setNoCardFound(true);
-      return;
+    if (busy) return;
+    setError("");
+    setNoCardFound(false);
+    setBusy(true);
+    try {
+      const result = await drawCard(deck.id, outdoor);
+      if (result == null) {
+        setNoCardFound(true);
+        return;
+      }
+      closeModal();            // close the draw modal
+      setSelectedCard(result); // open the drawn card's detail view
+    } catch {
+      setError("Couldn't draw a card. Try again.");
+    } finally {
+      setBusy(false);
     }
-    closeModal();            // close the draw modal
-    setSelectedCard(result); // open the drawn card's detail view
   };
 
   const handleAddCard = async () => {
-    if (newActivity.trim() === "") return;
-    const newCard = await addCard(deck.id, { activity: newActivity, outdoor: newOutdoor, description: newDescription });
-    const updatedDeck = { ...deck, cards: [...deck.cards, newCard] };
-    onUpdate(updatedDeck);
-    setNewActivity("");
-    setNewDescription("");
-    setNewOutdoor(false);
+    if (newActivity.trim() === "" || busy) return;
+    setError("");
+    setBusy(true);
+    try {
+      const newCard = await addCard(deck.id, { activity: newActivity, outdoor: newOutdoor, description: newDescription });
+      onUpdate((d) => ({ ...d, cards: [...d.cards, newCard] }));
+      setNewActivity("");
+      setNewDescription("");
+      setNewOutdoor(false);
+    } catch (err) {
+      setError(err instanceof ApiError && err.status === 409
+        ? "That card is already in this deck."
+        : "Couldn't add that card. Try again.");
+    } finally {
+      setBusy(false);
+    }
   };
 
   const confirmDelete = async () => {
-    if (!cardToDelete) return;
-    await deleteCard(deck.id, cardToDelete.id);
-    const updatedDeck = { ...deck, cards: deck.cards.filter((c) => c.id !== cardToDelete.id) };
-    onUpdate(updatedDeck);
-    setCardToDelete(null);
+    if (!cardToDelete || busy) return;
+    const cardId = cardToDelete.id;
+    setError("");
+    setBusy(true);
+    try {
+      await deleteCard(deck.id, cardId);
+      onUpdate((d) => ({ ...d, cards: d.cards.filter((c) => c.id !== cardId) }));
+      setCardToDelete(null);
+    } catch {
+      setError("Couldn't delete that card. Try again.");
+    } finally {
+      setBusy(false);
+    }
   };
 
   const requestDelete = (card: Card) => {
@@ -58,7 +90,15 @@ export default function DeckView({ deck, onUpdate, onBack }: Props) {
   const closeModal = () => {
     setActiveModal(null);
     setNoCardFound(false);
+    setError("");
   };
+
+  const closeDeleteModal = () => {
+    setCardToDelete(null);
+    setError("");
+  };
+
+  const errorMessage = error && <p className="text-[#D9789E] font-semibold mt-4">{error}</p>;
 
   return (
     <div className="max-w-2xl mx-auto mt-16 px-4">
@@ -113,6 +153,7 @@ export default function DeckView({ deck, onUpdate, onBack }: Props) {
                     Indoor
                   </button>
                 </div>
+                {errorMessage}
               </div>
             )}
 
@@ -141,10 +182,12 @@ export default function DeckView({ deck, onUpdate, onBack }: Props) {
                     Outdoor activity?
                   </label>
                   <button onClick={handleAddCard}
-                    className="bg-[#7a77c8] text-[#e9e6ff] font-bold px-6 py-3 rounded-xl hover:bg-[#b6b3f2] hover:text-[#2a2d4a] transition-all self-start">
+                    disabled={busy}
+                    className="bg-[#7a77c8] text-[#e9e6ff] font-bold px-6 py-3 rounded-xl hover:bg-[#b6b3f2] hover:text-[#2a2d4a] transition-all self-start disabled:opacity-50">
                     + Create
                   </button>
                 </div>
+                {errorMessage}
               </div>
             )}
           </div>
@@ -153,20 +196,22 @@ export default function DeckView({ deck, onUpdate, onBack }: Props) {
 
       {/* Delete confirmation modal */}
       {cardToDelete && (
-        <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 px-4" onClick={() => setCardToDelete(null)}>
+        <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 px-4" onClick={closeDeleteModal}>
           <div className="bg-[#e9e6ff] rounded-2xl p-6 w-full max-w-sm shadow-xl" onClick={(e) => e.stopPropagation()}>
             <h2 className="text-xl font-bold text-[#2a2d4a] mb-2">Delete card?</h2>
             <p className="text-[#7a77c8] mb-1">
-              "{cardToDelete.activity}" will be permanently removed.
+              &ldquo;{cardToDelete.activity}&rdquo; will be permanently removed.
             </p>
             <p className="text-[#D9789E] text-sm font-semibold mb-6">Warning: this cannot be undone.</p>
+            {error && <p className="text-[#D9789E] font-semibold mb-4">{error}</p>}
             <div className="flex gap-3 justify-end">
-              <button onClick={() => setCardToDelete(null)}
+              <button onClick={closeDeleteModal}
                 className="px-5 py-2 rounded-xl font-semibold text-[#2a2d4a] hover:bg-[#c7d6ff] transition-all">
                 Cancel
               </button>
               <button onClick={confirmDelete}
-                className="bg-[#D9789E] text-white font-bold px-5 py-2 rounded-xl hover:bg-[#C15D85] transition-all">
+                disabled={busy}
+                className="bg-[#D9789E] text-white font-bold px-5 py-2 rounded-xl hover:bg-[#C15D85] transition-all disabled:opacity-50">
                 Delete
               </button>
             </div>

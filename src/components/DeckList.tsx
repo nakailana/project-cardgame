@@ -4,25 +4,51 @@ import { Deck } from "../types";
 
 interface Props {
   decks: Deck[];
+  loading: boolean;
   onSelect: (deck: Deck) => void;
-  onCreate: (name: string) => void;
-  onDelete: (id: string) => void;
+  // these return Promises so we can wait for the server, and they throw if it fails
+  onCreate: (name: string) => Promise<void>;
+  onDelete: (id: string) => Promise<void>;
 }
 
-export default function DeckList({ decks, onSelect, onCreate, onDelete }: Props) {
+export default function DeckList({ decks, loading, onSelect, onCreate, onDelete }: Props) {
   const [newDeckName, setNewDeckName] = useState("");
   const [deckToDelete, setDeckToDelete] = useState<Deck | null>(null);
+  const [error, setError] = useState("");
+  // true while a request is in flight, so buttons can't be clicked twice
+  const [busy, setBusy] = useState(false);
 
-  const handleCreate = () => {
-    if (newDeckName.trim() === "") return;
-    onCreate(newDeckName.trim());
-    setNewDeckName("");
+  const handleCreate = async () => {
+    if (newDeckName.trim() === "" || busy) return;
+    setError("");
+    setBusy(true);
+    try {
+      await onCreate(newDeckName.trim());
+      setNewDeckName(""); // only clear the input once the deck really exists
+    } catch {
+      setError("Couldn't create that deck. Try again.");
+    } finally {
+      setBusy(false);
+    }
   };
 
-  const confirmDelete = () => {
-    if (!deckToDelete) return;
-    onDelete(deckToDelete.id);
+  const confirmDelete = async () => {
+    if (!deckToDelete || busy) return;
+    setError("");
+    setBusy(true);
+    try {
+      await onDelete(deckToDelete.id);
+      setDeckToDelete(null); // only close the modal once the deck is really gone
+    } catch {
+      setError("Couldn't delete that deck. Try again.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const closeDeleteModal = () => {
     setDeckToDelete(null);
+    setError("");
   };
 
   return (
@@ -41,12 +67,16 @@ export default function DeckList({ decks, onSelect, onCreate, onDelete }: Props)
         />
         <button
           onClick={handleCreate}
-          className="bg-[#7a77c8] text-[#e9e6ff] font-bold px-6 py-3 rounded-xl hover:bg-[#b6b3f2] hover:text-[#2a2d4a] transition-all">
+          disabled={busy}
+          className="bg-[#7a77c8] text-[#e9e6ff] font-bold px-6 py-3 rounded-xl hover:bg-[#b6b3f2] hover:text-[#2a2d4a] transition-all disabled:opacity-50">
           + Create
         </button>
       </div>
+      {error && !deckToDelete && <p className="text-[#D9789E] font-semibold -mt-6 mb-6">{error}</p>}
 
-      {decks.length === 0 ? (
+      {loading ? (
+        <p className="text-[#7a77c8] text-center mt-20">Loading decks…</p>
+      ) : decks.length === 0 ? (
         <p className="text-[#7a77c8] text-center mt-20">No decks yet — create one above!</p>
       ) : (
         <div className="flex flex-col gap-4">
@@ -70,20 +100,22 @@ export default function DeckList({ decks, onSelect, onCreate, onDelete }: Props)
 
       {/* Delete confirmation modal */}
       {deckToDelete && (
-        <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 px-4" onClick={() => setDeckToDelete(null)}>
+        <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 px-4" onClick={closeDeleteModal}>
           <div className="bg-[#e9e6ff] rounded-2xl p-6 w-full max-w-sm shadow-xl" onClick={(e) => e.stopPropagation()}>
             <h2 className="text-xl font-bold text-[#2a2d4a] mb-2">Delete deck?</h2>
             <p className="text-[#7a77c8] mb-1">
-              "{deckToDelete.name}" and all {deckToDelete.cards.length} of its cards will be permanently removed.
+              &ldquo;{deckToDelete.name}&rdquo; and all {deckToDelete.cards.length} of its cards will be permanently removed.
             </p>
             <p className="text-[#D9789E] text-sm font-semibold mb-6">Warning: this cannot be undone.</p>
+            {error && <p className="text-[#D9789E] font-semibold mb-4">{error}</p>}
             <div className="flex gap-3 justify-end">
-              <button onClick={() => setDeckToDelete(null)}
+              <button onClick={closeDeleteModal}
                 className="px-5 py-2 rounded-xl font-semibold text-[#2a2d4a] hover:bg-[#c7d6ff] transition-all">
                 Cancel
               </button>
               <button onClick={confirmDelete}
-                className="bg-[#D9789E] text-white font-bold px-5 py-2 rounded-xl hover:bg-[#C15D85] transition-all">
+                disabled={busy}
+                className="bg-[#D9789E] text-white font-bold px-5 py-2 rounded-xl hover:bg-[#C15D85] transition-all disabled:opacity-50">
                 Delete
               </button>
             </div>
