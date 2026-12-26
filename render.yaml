@@ -1,0 +1,21 @@
+# Render Blueprint for the Spring Boot backend (the frontend is on Vercel, the database on Neon).
+# Render reads this file when you create a Blueprint from the repo.
+services:
+  - type: web
+    name: cardgame-backend
+    runtime: docker
+    rootDir: backend          # Dockerfile and build context are inside backend/
+    plan: free
+    region: oregon            # keep this near the Neon database region
+    envVars:
+      - key: SPRING_PROFILES_ACTIVE
+        value: prod
+      # sync: false = Render asks for these when the Blueprint is created; they never go in git.
+      # DATABASE_URL must be the JDBC form, e.g.
+      # jdbc:postgresql://ep-xxx.us-west-2.aws.neon.tech/neondb?sslmode=require
+      - key: DATABASE_URL
+        sync: false
+      - key: DATABASE_USERNAME
+        sync: false
+      - key: DATABASE_PASSWORD
+        sync: false

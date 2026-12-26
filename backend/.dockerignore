@@ -1,0 +1,4 @@
+# keep local build output and the dev database out of the Docker image
+target/
+data/
+HELP.md
