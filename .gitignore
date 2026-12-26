@@ -9,6 +9,10 @@ lerna-debug.log*
 
 node_modules
 dist
+
+# secrets (database credentials written by the Neon CLI)
+.env
+.env.*
 dist-ssr
 *.local
 
@@ -26,3 +30,4 @@ dist-ssr
 # Next.js build output
 .next/
 *.tsbuildinfo
+.neon
